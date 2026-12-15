@@ -1,0 +1,4 @@
+[project]
+name = "xusas"
+version = "0.1.0"
+description = "xusas - reply chain for email addresses and headers, in Python"
