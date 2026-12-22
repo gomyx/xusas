@@ -1,92 +1,63 @@
 # xusas
 
-xusas: point it at your email addresses and headers, get a list of reply chain findings, nothing more.
+Image metadata removal tool: xusas strips location, device and author details from photographs before you share them.
 
-xusas - reply chain for email addresses and headers, in Python
+## What a photo carries
 
-## More docs
+A phone picture usually records the coordinates where it was taken, the handset model, the lens, the exact time and sometimes a serial number. Many also contain a small embedded thumbnail that was generated before you cropped the image, so the part you removed is still there.
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-
-## Motivation
-
-It is easy to assume this is solved. It is not: internationalized addresses need SMTPUTF8 support end to end, while plus addressing (user+tag) is supported by many providers but not all.
-
-## Running it
+## Usage
 
 ```sh
-python -m xusas sample.email
+xusas holiday.jpg
+xusas --inspect *.heic
+xusas --keep orientation,icc --out clean/ photos/
 ```
 
-From code:
+`--inspect` changes nothing and lists every block found, decoded where possible.
 
-```python
-from main import run
+## What is removed
 
-code = run(["--fail-fast", "sample.email"])
-raise SystemExit(code)
-```
+| Block | Contents |
+|---|---| 
+| EXIF | camera, time, GPS, thumbnail |
+| XMP | editing history, author, face regions |
+| IPTC | captions, contact details |
+| Maker notes | vendor specific data |
+| PNG text chunks | free form comments |
 
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
+## Keeping what matters
 
-## What it catches
+Two things are retained unless you say otherwise: the orientation flag and the colour profile. Dropping the first makes portrait shots appear sideways, and dropping the second shifts colours on wide gamut screens.
 
-- Header lines must be folded under 998 characters.
-- A valid syntax says nothing about whether the mailbox exists.
-- The local part is case-sensitive by spec but almost never in practice.
-- Display names with commas must be quoted.
+## Lossless
 
-## Getting it
+Pixel data is never re-encoded. xusas rewrites the container and copies the compressed image segments byte for byte, so quality is identical and the operation takes milliseconds. The result is verified by decoding both versions and comparing them when `--verify` is given.
 
-```sh
-pip install git+https://github.com/gomyx/xusas
-```
+## Not covered
 
-Single file, standard library only. Works on Python 3.10 or newer.
+Metadata removal does not hide what the picture shows. Street signs, reflections and name badges are visible in the pixels, and the tool has no opinion about them. Sensor noise can also link a photograph to a specific camera, which no header edit can change.
 
-## Flags
+## Video and documents
 
-| Option | Effect |
-|---|---|
-| `--fail-fast` | stop at the first finding |
-| `--format ndjson` | one JSON object per finding |
-| `--limit N` | inspect at most N addresss |
-| `-` | read from stdin |
+Only still images are handled: JPEG, PNG, WebP, HEIC and TIFF. Given a movie or a PDF, it refuses rather than reporting success on a file it did not clean.
 
-## Known gaps
+## Exit status
 
-Only the common dialects are covered; exotic ones are reported as unknown.
+0 means every file was cleaned, 1 means some metadata could not be removed and 2 means a file was unreadable. Originals are overwritten only with `--in-place`; otherwise copies are written with a `-clean` suffix.
 
-## Helping out
+## Batch safety
 
-Patches with a fixture are easy to merge.
+Files are processed one at a time and each result is written under a temporary name before being renamed into place, so an interrupted run never leaves a half written photograph behind. A summary at the end lists how many files held coordinates.
 
-## Notes on email addresses and headers
+## Sidecar files
 
-Internationalized addresses need SMTPUTF8 support end to end. Plus addressing (user+tag) is supported by many providers but not all. Header lines must be folded under 998 characters. A valid syntax says nothing about whether the mailbox exists. The local part is case-sensitive by spec but almost never in practice. Display names with commas must be quoted.
+Photo managers often keep edits and ratings in a separate `.xmp` file next to the image, and some phones export an `.aae` file with adjustment history. These can repeat the location you just removed. xusas lists any sidecar it finds beside an input and leaves it out of the output folder, so copying that folder shares only the cleaned images.
 
-## Sample output
+## File names
 
-```
-xusas [note] address #1: internationalized addresses need SMTPUTF8 support end to end
-xusas [note] address #2: plus addressing (user+tag) is supported by many providers bu
-xusas [pass] address #3: header lines must be folded under 998 characters
-xusas [note] address #4: a valid syntax says nothing about whether the mailbox exists
-xusas [note] address #5: the local part is case-sensitive by spec but almost never in
-xusas [note] address #6: display names with commas must be quoted
-xusas [repair] address #7: internationalized addresses need SMTPUTF8 support end to end
-xusas [note] address #8: plus addressing (user+tag) is supported by many providers bu
-```
+A name such as `IMG_20240612_Lisbon_hotel.jpg` says as much as the header did. `--rename` replaces names with a short random token and writes the mapping to a local file that is not part of the output.
 
-## Tests
+## Checking afterwards
 
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
-
-## Choices made
-
-Flags only, no config file. Output is ordered and reproducible. Strict by default, with flags to loosen.
-
-## History
-
-- main: work in progress.
+Running `--inspect` on the output is the honest test, and the expected listing is short: orientation, colour profile and the basic image dimensions. Services that re-encode uploads often strip metadata themselves, but their behaviour varies between upload paths and changes without notice.
